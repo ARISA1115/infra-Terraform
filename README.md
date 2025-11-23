@@ -1,12 +1,20 @@
-## Infrastructure as Code using Terraform
+# Infrastructure as Code using Terraform
 
 本リポジトリは、AWS上のWebアプリケーションインフラ（ECS + RDS + ALB + S3 + CloudFrontなど）をTerraformで構築・管理するためのコード群です。
+
+## アーキテクチャ概要
+
+- **フロントエンド**: S3 + CloudFront (saburo.xyz)
+- **バックエンド**: ECS Fargate + ALB (api.saburo.xyz)
+- **データベース**: RDS MySQL 8.0
+- **監視**: CloudWatch Logs + Datadog
+- **自動化**: Lambda + EventBridge (定期タスク実行)
 
 ## 前提条件
 
 このTerraformコードを実行するには、以下のツールがインストールされている必要があります。
 
-- Terraform v1.6.x 以上（`terraform --version` で確認可能）
+- Terraform v1.0.x 以上（`terraform --version` で確認可能）
 - AWS CLI v2（`aws configure` 済み）
 - zip コマンド（Lambdaパッケージ作成用）
 - make コマンド（Makefile利用のため）
@@ -18,39 +26,45 @@
 ## ディレクトリ構成
 
 ```css
-terraform/
-├── .gitignore             # Git追跡除外
-├── Makefile               # 実行コマンドを管理
+infra-Terraform/
+├── main.tf                # Terraform設定（エントリーポイント）
+├── provider.tf            # AWSプロバイダー設定
+├── variables.tf           # 変数定義
+├── outputs.tf             # 出力値定義
+│
+├── network.tf             # ネットワーク関連（VPC/Subnet/Gateway/Route/SG/Endpoints）
+├── compute.tf             # コンピュートリソース（ECS/ALB/Auto Scaling）
+├── database.tf            # データベース（RDS）
+├── iam.tf                 # IAMロールとポリシー
+├── observability.tf       # 監視・ログ（CloudWatch Logs）
+├── lambda.tf              # Lambda関数とEventBridge
+├── frontend.tf            # フロントエンド配信（S3/CloudFront/Route53）
+│
 ├── lambda/
-│   └── ecs_runtask.py     # Lambda関数のPythonコード
-├── lambda_function.tf     # Lambda moduleの呼び出しファイル
-├── zip_lambda.sh          # Lambda zip作成スクリプト
-├── alb.tf                 # Application Load Balancer関連の設定
-├── cloudfront.tf          # CloudFrontの設定
-├── ecs.tf                 # ECSクラスターやサービス定義
-├── internet_gateway.tf    # インターネットゲートウェイの設定
-├── lambda.tf              # lambdaの設定
-├── main.tf                # メイン設定ファイル（entry point）
-├── nat_gateway.tf         # NATゲートウェイの設定
-├── outputs.tf             # 出力値を定義
-├── provider.tf            # プロバイダー（例：AWS）定義
-├── rds.tf                 # RDSインスタンスの設定
-├── README.md              # プロジェクトの概要や使用方法など
-├── route_table.tf         # ルートテーブル関連の設定
-├── route53.tf             # Route 53（DNS）設定
-├── s3_maintenance.tf      # S3バケット定義（メンテナンス用）
-├── s3.tf                  # S3バケット定義（静的ホスティングやログ保存など）
-├── security_groups.tf     # セキュリティグループの定義
-├── subnet.tf              # サブネットの設定
-├── variables.tf           # 変数定義ファイル
-├── vpc_endpoints.tf       # VPC Endpointの設定
-└── vpc.tf                 # VPCの定義
-
-ecs_runtask.zip は zip_lambda.sh により自動生成
+│   ├── ecs_runtask.py     # Lambda関数のPythonコード
+│   └── ecs_runtask.zip    # デプロイ用ZIP（自動生成）
+│
+├── Makefile               # 実行コマンド管理
+├── zip_lambda.sh          # Lambda ZIP作成スクリプト
+├── .gitignore             # Git追跡除外
+└── README.md              # 本ファイル
 ```
+
+### ファイル責務
+
+| ファイル名 | 責務 |
+|-----------|------|
+| `network.tf` | VPC、サブネット、IGW、NAT Gateway、ルートテーブル、セキュリティグループ、VPCエンドポイント |
+| `compute.tf` | ECS（クラスター、タスク定義、サービス）、ALB、Auto Scaling |
+| `database.tf` | RDS（インスタンス、サブネットグループ） |
+| `iam.tf` | ECS用/Lambda用 IAMロールとポリシー |
+| `observability.tf` | CloudWatch Logsグループ |
+| `lambda.tf` | Lambda関数、EventBridge、Lambda Permission |
+| `frontend.tf` | S3バケット（frontend/maintenance）、CloudFront、Route53 |
+
 ## セットアップ手順
 
-```css
+```bash
 # Lambda ZIPの作成
 make zip
 
@@ -70,8 +84,9 @@ make apply
 make destroy
 ```
 
-一括で構築する場合は make all を使うこともできます：
-```css
+一括で構築する場合は `make all` を使うこともできます：
+
+```bash
 make all
 ```
 
@@ -84,5 +99,27 @@ make all
 - `DATABASE_URL`：RDS接続用のURL
 - `SECRET_KEY`：アプリケーションで使用する秘密鍵（FastAPIなど）
 - `OPENAI_API_KEY`：OpenAI API連携用のキー
+- `DD_API_KEY`：Datadog API キー
 
 これらは Terraform を通じて ECS タスク定義や Lambda に環境変数として注入されています。
+
+## リファクタリング(実施日：2025/11/23~2025/11/24)
+
+責務分離の原則に基づき、ファイル構成を整理しました：
+
+- **Before**: 23ファイル（細かく分割されすぎ）
+- **After**: 11ファイル（レイヤー別に責務を明確化）
+
+#### 変更内容
+
+1. ネットワーク関連7ファイル → `network.tf` 1ファイルに統合
+2. ECS/ALB関連2ファイル → `compute.tf` 1ファイルに統合
+3. IAMリソースを `iam.tf` に集約
+4. フロントエンド関連4ファイル → `frontend.tf` 1ファイルに統合
+5. Lambda/EventBridge → `lambda.tf` に統合
+6. 監視リソースを `observability.tf` に分離
+
+**メリット**:
+- 関連リソースが同じファイルに集約され、メンテナンス性が向上
+- ファイル数が半減し、全体構成が把握しやすくなった
+- レイヤーごとの責務が明確化された
