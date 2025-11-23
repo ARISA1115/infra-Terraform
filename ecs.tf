@@ -8,16 +8,6 @@ locals {
   account_id = data.aws_caller_identity.ecs.account_id
 }
 
-# CloudWatch Logs グループの定義
-resource "aws_cloudwatch_log_group" "ecs_logs" {
-  name              = "/ecs/datadog"
-  retention_in_days = 7
-
-  tags = {
-    Name = "${var.project_prefix}-ecs-logs"
-  }
-}
-
 # ECS クラスターの定義（Fargate でアプリケーションを実行）
 resource "aws_ecs_cluster" "main" {
   name = "${var.project_prefix}-ecs-cluster"
