@@ -1,7 +1,7 @@
 # ECS 関連リソースの定義  
 # クラスター、タスク実行ロール、タスク定義、サービスの構成
 
-# AWSアカウントIDを動的に取得
+# AWSアカウントIDを動的に取得（IAM参照用）
 data "aws_caller_identity" "ecs" {}
 
 locals {
@@ -11,102 +11,6 @@ locals {
 # ECS クラスターの定義（Fargate でアプリケーションを実行）
 resource "aws_ecs_cluster" "main" {
   name = "${var.project_prefix}-ecs-cluster"
-}
-
-# ECS タスク実行ロールの定義（タスクが必要な AWS サービスへアクセスするための IAM ロール）
-resource "aws_iam_role" "ecs_task_execution_role" {
-  name = "${var.project_prefix}-ecs-task-execution-role"
-
-  # ECS タスクがこのロールを引き受けるための信頼ポリシー
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17",
-    Statement = [
-      {
-        Effect    = "Allow",
-        Principal = {
-          Service = "ecs-tasks.amazonaws.com"
-        },
-        Action = "sts:AssumeRole"
-      }
-    ]
-  })
-}
-
-# タスク実行時に必要な操作を許可するIAMポリシー
-resource "aws_iam_policy" "ecs_task_execution_policy" {
-  name = "${var.project_prefix}-ecs-task-execution-policy"
-
-  policy = jsonencode({
-    Version = "2012-10-17",
-    Statement = [
-      {
-        Effect = "Allow",
-        Action = [
-          "ecr:GetAuthorizationToken",
-          "ecr:GetDownloadUrlForLayer",
-          "ecr:BatchGetImage",
-          "logs:CreateLogStream",
-          "logs:PutLogEvents",
-          "s3:GetObject",
-          "secretsmanager:GetSecretValue"
-        ],
-        Resource = "*"
-      }
-    ]
-  })
-}
-
-# ECS タスク実行ロールにポリシーをアタッチ
-resource "aws_iam_role_policy_attachment" "ecs_task_execution_role_policy_attachment" {
-  role       = aws_iam_role.ecs_task_execution_role.name
-  policy_arn = aws_iam_policy.ecs_task_execution_policy.arn
-}
-
-# ECS Exec用のタスクロール
-resource "aws_iam_role" "ecs_task_role" {
-  name = "${var.project_prefix}-ecs-task-role"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17",
-    Statement = [
-      {
-        Effect    = "Allow",
-        Principal = {
-          Service = "ecs-tasks.amazonaws.com"
-        },
-        Action = "sts:AssumeRole"
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "ecs_task_role_ssm" {
-  role       = aws_iam_role.ecs_task_role.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-
-# Bedrock 用のポリシーを作成
-resource "aws_iam_policy" "ecs_bedrock_policy" {
-  name = "${var.project_prefix}-ecs-bedrock-policy"
-
-  policy = jsonencode({
-    Version = "2012-10-17",
-    Statement = [
-      {
-        Effect = "Allow",
-        Action = [
-          "bedrock:ListFoundationModels"
-        ],
-        Resource = "*"
-      }
-    ]
-  })
-}
-
-# ECS タスクロールに Bedrock ポリシーをアタッチ
-resource "aws_iam_role_policy_attachment" "ecs_task_role_bedrock" {
-  role       = aws_iam_role.ecs_task_role.name
-  policy_arn = aws_iam_policy.ecs_bedrock_policy.arn
 }
 
 # ECS タスク定義（Fargate: init-datadog → datadog-agent → DB Migration → FastAPI App）
